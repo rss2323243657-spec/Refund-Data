@@ -1,0 +1,1570 @@
+
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>退货数据分析系统</title>
+    <!-- 外部资源 -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-datalabels@2.2.0/dist/chartjs-plugin-datalabels.min.js"></script>
+
+    <!-- Tailwind 配置 -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#3b82f6',
+                        secondary: '#10b981',
+                        accent: '#8b5cf6',
+                        danger: '#ef4444',
+                        warning: '#f59e0b',
+                        info: '#06b6d4',
+                        neutral: '#64748b'
+                    },
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif']
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .content-auto {
+                content-visibility: auto;
+            }
+            .card-shadow {
+                box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+            }
+            .rotate-icon {
+                transition: transform 0.3s ease;
+            }
+            .rotate-icon.open {
+                transform: rotate(180deg);
+            }
+            .dropdown-group {
+                transition: all 0.3s ease;
+            }
+            .chart-container {
+                position: relative;
+                height: 300px;
+                width: 100%;
+            }
+            .chart-legend-with-count {
+                display: flex;
+                flex-direction: column;
+                gap: 4px;
+            }
+            .chart-legend-item {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                width: 100%;
+            }
+            .chart-legend-color {
+                width: 12px;
+                height: 12px;
+                border-radius: 2px;
+                margin-right: 8px;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 font-sans text-gray-800 min-h-screen">
+    <!-- 顶部导航 -->
+    <header class="bg-white shadow-sm sticky top-0 z-50">
+        <div class="container mx-auto px-4 py-4 flex justify-between items-center">
+            <div class="flex items-center space-x-2">
+                <i class="fa fa-bar-chart text-primary text-2xl"></i>
+                <h1 class="text-xl font-bold">退货数据分析系统</h1>
+            </div>
+            <div class="text-sm text-gray-500">
+                <span id="last-update">最后更新: 未更新</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- 主要内容 -->
+    <main class="container mx-auto px-4 py-8">
+        <!-- 数据导入区域 -->
+        <section class="bg-white rounded-lg card-shadow p-6 mb-8">
+            <h2 class="text-lg font-semibold mb-4 flex items-center">
+                <i class="fa fa-upload text-primary mr-2"></i>数据导入
+            </h2>
+
+            <div class="mb-6">
+                <label class="block text-sm font-medium text-gray-700 mb-2">请输入或上传数据（格式：订单号,SKU,产品名称,退货原因,退货日期,KEEP_IT,REFUND_COVERED_BY）</label>
+                <textarea id="data-input" rows="5" class="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary" placeholder="示例:
+订单号,SKU,产品名称,退货原因,退货日期,KEEP_IT,REFUND_COVERED_BY
+ORD-001,001,T恤,尺寸不合适,2023-06-01,false,seller
+ORD-002,002,牛仔裤,Lost In Transit,2023-06-01,true,walmart
+ORD-003,003,运动鞋,Incorrect Item,2023-06-02,false,seller"></textarea>
+            </div>
+
+            <div class="flex flex-wrap gap-3 mb-6">
+                <button id="load-sample-btn" class="inline-flex items-center px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">
+                    <i class="fa fa-file-text-o mr-1"></i> 加载示例数据
+                </button>
+                <label for="file-upload" class="inline-flex items-center px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 cursor-pointer">
+                    <i class="fa fa-file-excel-o mr-1"></i> 上传Excel/CSV
+                    <input id="file-upload" type="file" accept=".xlsx,.xls,.csv" class="sr-only">
+                </label>
+                <button id="process-data-btn" class="inline-flex items-center px-4 py-2 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-primary hover:bg-primary/90">
+                    <i class="fa fa-cog mr-1"></i> 处理并分析
+                </button>
+                <button id="clear-data-btn" class="inline-flex items-center px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50">
+                    <i class="fa fa-trash-o mr-1"></i> 清空
+                </button>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
+                <div class="flex items-center">
+                    <label for="min-threshold" class="text-sm font-medium text-gray-700 mr-2">SKU显示阈值：</label>
+                    <input type="number" id="min-threshold" value="2" min="1" max="10" class="w-16 px-2 py-1 border border-gray-300 rounded text-sm">
+                    <span class="text-sm text-gray-500 ml-2">（少于此数量的SKU将不显示）</span>
+                </div>
+
+                <div class="flex items-center">
+                    <label for="color-scheme" class="text-sm font-medium text-gray-700 mr-2">图表配色方案：</label>
+                    <select id="color-scheme" class="px-2 py-1 border border-gray-300 rounded text-sm">
+                        <option value="modern">现代商务</option>
+                        <option value="gradient">渐变柔和</option>
+                        <option value="pastel">柔和色调</option>
+                        <option value="vibrant">鲜艳活力</option>
+                        <option value="earth">大地色系</option>
+                        <option value="ocean">海洋色系</option>
+                        <option value="forest">森林色系</option>
+                    </select>
+                </div>
+            </div>
+
+            <div id="file-info" class="hidden p-3 bg-gray-50 rounded-md border border-gray-200 text-sm">
+                <div class="flex justify-between items-center">
+                    <div class="flex items-center">
+                        <i class="fa fa-file-text-o text-primary mr-2"></i>
+                        <span id="selected-file-name">未选择文件</span>
+                    </div>
+                    <button id="remove-file" class="text-gray-400 hover:text-danger">
+                        <i class="fa fa-times"></i>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- 统计概览 -->
+        <section class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
+            <div class="bg-white rounded-lg card-shadow p-6">
+                <div class="flex items-center justify-between mb-2">
+                    <p class="text-sm font-medium text-gray-500">总退货订单</p>
+                    <span class="p-2 bg-primary/10 rounded-full">
+                        <i class="fa fa-reply text-primary"></i>
+                    </span>
+                </div>
+                <h3 id="total-returns" class="text-2xl font-bold">0</h3>
+            </div>
+
+            <div class="bg-white rounded-lg card-shadow p-6">
+                <div class="flex items-center justify-between mb-2">
+                    <p class="text-sm font-medium text-gray-500">SKU数量</p>
+                    <span class="p-2 bg-secondary/10 rounded-full">
+                        <i class="fa fa-cubes text-secondary"></i>
+                    </span>
+                </div>
+                <h3 id="sku-count" class="text-2xl font-bold">0</h3>
+            </div>
+
+            <div class="bg-white rounded-lg card-shadow p-6">
+                <div class="flex items-center justify-between mb-2">
+                    <p class="text-sm font-medium text-gray-500">退货原因种类</p>
+                    <span class="p-2 bg-accent/10 rounded-full">
+                        <i class="fa fa-exclamation-triangle text-accent"></i>
+                    </span>
+                </div>
+                <h3 id="reason-types" class="text-2xl font-bold">0</h3>
+            </div>
+
+            <div class="bg-white rounded-lg card-shadow p-6">
+                <div class="flex items-center justify-between mb-2">
+                    <p class="text-sm font-medium text-gray-500">卖家责任占比</p>
+                    <span class="p-2 bg-warning/10 rounded-full">
+                        <i class="fa fa-user text-warning"></i>
+                    </span>
+                </div>
+                <h3 id="seller-responsibility" class="text-2xl font-bold">0%</h3>
+            </div>
+        </section>
+
+        <!-- 图表区域 - 左右布局 -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
+            <!-- 左侧：退货原因占比图 -->
+            <section class="bg-white rounded-lg card-shadow p-6">
+                <h2 class="text-lg font-semibold mb-4">退货原因占比</h2>
+                <div class="h-80">
+                    <canvas id="reason-pie-chart"></canvas>
+                </div>
+            </section>
+
+            <!-- 右侧：各退货原因的SKU分布 -->
+            <section class="bg-white rounded-lg card-shadow p-6">
+                <h2 class="text-lg font-semibold mb-4">各退货原因的SKU分布</h2>
+                <div class="h-80">
+                    <canvas id="reason-sku-chart"></canvas>
+                </div>
+            </section>
+        </div>
+
+        <!-- 三个图表区域 - 三列布局 -->
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 mb-12">
+            <!-- 1. 退货的产品类型占比 -->
+            <section class="bg-white rounded-lg card-shadow p-6">
+                <h2 class="text-lg font-semibold mb-4">退货产品类型占比</h2>
+                <div class="h-72">
+                    <canvas id="product-type-chart"></canvas>
+                </div>
+            </section>
+
+            <!-- 2. 退货的责任占比 -->
+            <section class="bg-white rounded-lg card-shadow p-6">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-lg font-semibold">退货责任占比</h2>
+                    <div id="responsibility-counts" class="text-sm text-gray-600 space-y-1">
+                        <!-- 数量信息会动态生成 -->
+                    </div>
+                </div>
+                <div class="h-60">
+                    <canvas id="responsibility-chart"></canvas>
+                </div>
+            </section>
+
+            <!-- 3. 退款类型占比 -->
+            <section class="bg-white rounded-lg card-shadow p-6">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-lg font-semibold">退款类型占比</h2>
+                    <div id="refund-type-counts" class="text-sm text-gray-600 space-y-1">
+                        <!-- 数量信息会动态生成 -->
+                    </div>
+                </div>
+                <div class="h-60">
+                    <canvas id="refund-type-chart"></canvas>
+                </div>
+            </section>
+        </div>
+
+        <!-- 三个可自定义下拉框的统计区域 -->
+        <div class="mb-12">
+            <h2 class="text-xl font-bold mb-6 text-center">自定义数据分析区域</h2>
+
+            <!-- 新增区域 1 -->
+            <section class="bg-white rounded-lg card-shadow p-6 mb-8">
+                <div class="flex justify-between items-center mb-6">
+                    <h2 class="text-lg font-semibold">自定义分析 1</h2>
+                    <div class="flex space-x-2">
+                        <button class="add-dropdown-btn px-3 py-1 bg-secondary text-white rounded-md text-sm flex items-center" data-target="dropdown-group-1">
+                            <i class="fa fa-plus mr-1"></i> 添加列
+                        </button>
+                        <button class="generate-custom-chart-btn px-3 py-1 bg-primary text-white rounded-md text-sm flex items-center" data-target="custom-chart-1">
+                            <i class="fa fa-refresh mr-1"></i> 生成图表
+                        </button>
+                    </div>
+                </div>
+
+                <div id="dropdown-group-1" class="mb-6 space-y-3">
+                    <div class="dropdown-item flex items-center">
+                        <label class="text-sm font-medium text-gray-700 mr-3">数据列 1：</label>
+                        <select class="custom-dropdown px-3 py-2 border border-gray-300 rounded-md text-sm w-full bg-white">
+                            <option value="">-- 请先处理数据 --</option>
+                        </select>
+                        <button class="remove-dropdown-btn ml-3 text-gray-400 hover:text-danger" disabled>
+                            <i class="fa fa-times"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="h-80">
+                    <canvas id="custom-chart-1"></canvas>
+                </div>
+            </section>
+
+            <!-- 新增区域 2 -->
+            <section class="bg-white rounded-lg card-shadow p-6 mb-8">
+                <div class="flex justify-between items-center mb-6">
+                    <h2 class="text-lg font-semibold">自定义分析 2</h2>
+                    <div class="flex space-x-2">
+                        <button class="add-dropdown-btn px-3 py-1 bg-secondary text-white rounded-md text-sm flex items-center" data-target="dropdown-group-2">
+                            <i class="fa fa-plus mr-1"></i> 添加列
+                        </button>
+                        <button class="generate-custom-chart-btn px-3 py-1 bg-primary text-white rounded-md text-sm flex items-center" data-target="custom-chart-2">
+                            <i class="fa fa-refresh mr-1"></i> 生成图表
+                        </button>
+                    </div>
+                </div>
+
+                <div id="dropdown-group-2" class="mb-6 space-y-3">
+                    <div class="dropdown-item flex items-center">
+                        <label class="text-sm font-medium text-gray-700 mr-3">数据列 1：</label>
+                        <select class="custom-dropdown px-3 py-2 border border-gray-300 rounded-md text-sm w-full bg-white">
+                            <option value="">-- 请先处理数据 --</option>
+                        </select>
+                        <button class="remove-dropdown-btn ml-3 text-gray-400 hover:text-danger" disabled>
+                            <i class="fa fa-times"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="h-80">
+                    <canvas id="custom-chart-2"></canvas>
+                </div>
+            </section>
+
+            <!-- 新增区域 3 -->
+            <section class="bg-white rounded-lg card-shadow p-6 mb-8">
+                <div class="flex justify-between items-center mb-6">
+                    <h2 class="text-lg font-semibold">自定义分析 3</h2>
+                    <div class="flex space-x-2">
+                        <button class="add-dropdown-btn px-3 py-1 bg-secondary text-white rounded-md text-sm flex items-center" data-target="dropdown-group-3">
+                            <i class="fa fa-plus mr-1"></i> 添加列
+                        </button>
+                        <button class="generate-custom-chart-btn px-3 py-1 bg-primary text-white rounded-md text-sm flex items-center" data-target="custom-chart-3">
+                            <i class="fa fa-refresh mr-1"></i> 生成图表
+                        </button>
+                    </div>
+                </div>
+
+                <div id="dropdown-group-3" class="mb-6 space-y-3">
+                    <div class="dropdown-item flex items-center">
+                        <label class="text-sm font-medium text-gray-700 mr-3">数据列 1：</label>
+                        <select class="custom-dropdown px-3 py-2 border border-gray-300 rounded-md text-sm w-full bg-white">
+                            <option value="">-- 请先处理数据 --</option>
+                        </select>
+                        <button class="remove-dropdown-btn ml-3 text-gray-400 hover:text-danger" disabled>
+                            <i class="fa fa-times"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="h-80">
+                    <canvas id="custom-chart-3"></canvas>
+                </div>
+            </section>
+        </div>
+
+        <!-- 详细数据表格 -->
+        <section class="bg-white rounded-lg card-shadow p-6">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-lg font-semibold">退货详情数据</h2>
+                <div class="flex items-center space-x-4">
+                    <div class="flex space-x-2">
+                        <button id="export-csv" class="text-sm px-3 py-1 bg-gray-100 hover:bg-gray-200 rounded-md flex items-center">
+                            <i class="fa fa-download mr-1"></i> 导出CSV
+                        </button>
+                        <button id="export-excel" class="text-sm px-3 py-1 bg-gray-100 hover:bg-gray-200 rounded-md flex items-center">
+                            <i class="fa fa-file-excel-o mr-1"></i> 导出Excel
+                        </button>
+                    </div>
+                    <button id="toggle-table" class="text-sm px-3 py-1 bg-gray-100 hover:bg-gray-200 rounded-md flex items-center">
+                        <span id="toggle-text">展开</span>
+                        <i id="toggle-icon" class="fa fa-chevron-down ml-1 rotate-icon"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div id="table-container" class="overflow-hidden max-h-0 transition-all duration-300 ease-in-out">
+                <div class="overflow-x-auto">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50">
+                            <tr>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">订单号</th>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">SKU</th>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">产品名称</th>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">退货原因</th>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray500 uppercase tracking-wider">退货日期</th>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">退款类型</th>
+                                <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">责任方</th>
+                            </tr>
+                        </thead>
+                        <tbody id="data-table-body" class="bg-white divide-y divide-gray-200">
+                            <tr>
+                                <td colspan="7" class="px-6 py-10 text-center text-gray-500">
+                                    <div class="flex flex-col items-center">
+                                        <i class="fa fa-file-text-o text-3xl mb-2 text-gray-300"></i>
+                                        <p>请导入并处理数据以显示详情</p>
+                                    </div>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- 页脚 -->
+    <footer class="bg-white border-t border-gray-200 py-6 mt-12">
+        <div class="container mx-auto px-4 text-center text-gray-500 text-sm">
+            <p>© 2023 退货数据分析系统 - 所有权利保留</p>
+        </div>
+    </footer>
+
+    <script>
+        // 全局变量
+        let allData = [];
+        let columns = [];
+        let charts = {};
+        let currentFile = null;
+        let tableExpanded = false;
+        let responsibilityStats = {};
+        let refundTypeStats = {};
+
+        // 优化的图表配色方案
+        const colorSchemes = {
+            modern: [
+                '#3b82f6', '#10b981', '#8b5cf6', '#f59e0b', '#ef4444',
+                '#06b6d4', '#84cc16', '#ec4899', '#14b8a6', '#6366f1',
+                '#8b5cf6', '#10b981', '#3b82f6', '#f59e0b', '#ef4444'
+            ],
+            gradient: [
+                '#667eea', '#764ba2', '#f093fb', '#f5576c', '#4facfe',
+                '#00f2fe', '#43e97b', '#38f9d7', '#fa709a', '#fee140'
+            ],
+            pastel: [
+                '#a8d8ea', '#aa96da', '#fcbad3', '#ffffd2', '#b5ead7',
+                '#ffdac1', '#ffaaa5', '#c7ceea', '#e2f0cb', '#ffcfd2',
+                '#a8e6cf', '#dcedc1', '#ffd3b6', '#ffaaa5', '#ff8b94'
+            ],
+            vibrant: [
+                '#ff6b6b', '#4ecdc4', '#45b7d1', '#ffaa1d', '#96ceb4',
+                '#ff8066', '#ffd166', '#06d6a0', '#118ab2', '#ef476f',
+                '#ff9a76', '#ff6f91', '#ff9671', '#ffc75f', '#845ec2'
+            ],
+            earth: [
+                '#8b5a2b', '#a87c4c', '#c9a86a', '#e6cc8c', '#f4e3b8',
+                '#b8860b', '#cd853f', '#d2691e', '#8b4513', '#a0522d',
+                '#d4a574', '#bc8f8f', '#f4a460', '#deb887', '#d2b48c'
+            ],
+            ocean: [
+                '#006994', '#0087a3', '#00a5b2', '#00c2c1', '#00dfcf',
+                '#48cae4', '#90e0ef', '#ade8f4', '#caf0f8', '#e6f7fc',
+                '#03045e', '#023e8a', '#0077b6', '#0096c7', '#00b4d8'
+            ],
+            forest: [
+                '#2d6a4f', '#40916c', '#52b788', '#74c69d', '#95d5b2',
+                '#1b4332', '#216869', '#2c6e49', '#4a7c59', '#6a9c78',
+                '#b7e4c7', '#d8f3dc', '#74c69d', '#52b788', '#40916c'
+            ]
+        };
+
+        // 页面加载完成后初始化
+        document.addEventListener('DOMContentLoaded', function () {
+            console.log('页面加载完成，初始化事件监听');
+            // 初始化事件监听
+            initEventListeners();
+        });
+
+        // 初始化事件监听
+        function initEventListeners() {
+            // 功能按钮
+            document.getElementById('process-data-btn').addEventListener('click', processData);
+            document.getElementById('load-sample-btn').addEventListener('click', loadSampleData);
+            document.getElementById('clear-data-btn').addEventListener('click', clearData);
+            document.getElementById('file-upload').addEventListener('change', handleFileUpload);
+            document.getElementById('remove-file').addEventListener('click', removeFile);
+            document.getElementById('export-csv').addEventListener('click', exportToCSV);
+            document.getElementById('export-excel').addEventListener('click', exportToExcel);
+            document.getElementById('min-threshold').addEventListener('change', function () {
+                if (allData.length > 0) updateCharts();
+            });
+            document.getElementById('color-scheme').addEventListener('change', function () {
+                if (allData.length > 0) updateCharts();
+            });
+            document.getElementById('toggle-table').addEventListener('click', toggleTable);
+
+            // 自定义区域事件
+            document.querySelectorAll('.add-dropdown-btn').forEach(btn => {
+                btn.addEventListener('click', function () {
+                    const targetGroup = this.getAttribute('data-target');
+                    addDropdown(targetGroup);
+                });
+            });
+
+            document.querySelectorAll('.generate-custom-chart-btn').forEach(btn => {
+                btn.addEventListener('click', function () {
+                    const targetChart = this.getAttribute('data-target');
+                    generateCustomChart(targetChart);
+                });
+            });
+
+            // 为移除按钮添加事件委托
+            document.addEventListener('click', function (e) {
+                if (e.target.closest('.remove-dropdown-btn')) {
+                    const btn = e.target.closest('.remove-dropdown-btn');
+                    const dropdownItem = btn.closest('.dropdown-item');
+                    const dropdownGroup = dropdownItem.closest('[id^="dropdown-group-"]');
+
+                    removeDropdown(dropdownGroup, dropdownItem);
+                }
+            });
+        }
+
+        // 添加下拉框
+        function addDropdown(groupId) {
+            const group = document.getElementById(groupId);
+            const itemCount = group.querySelectorAll('.dropdown-item').length + 1;
+
+            // 创建新的下拉框元素
+            const newItem = document.createElement('div');
+            newItem.className = 'dropdown-item flex items-center';
+            newItem.innerHTML = `
+                <label class="text-sm font-medium text-gray-700 mr-3">数据列 ${itemCount}：</label>
+                <select class="custom-dropdown px-3 py-2 border border-gray-300 rounded-md text-sm w-full bg-white">
+                    <option value="">-- 请先处理数据 --</option>
+                </select>
+                <button class="remove-dropdown-btn ml-3 text-gray-400 hover:text-danger">
+                    <i class="fa fa-times"></i>
+                </button>
+            `;
+
+            // 添加到组中
+            group.appendChild(newItem);
+
+            // 更新下拉框选项
+            updateCustomDropdowns();
+
+            // 启用所有删除按钮
+            enableRemoveButtons(groupId);
+        }
+
+        // 移除下拉框
+        function removeDropdown(group, item) {
+            // 确保至少保留一个下拉框
+            if (group.querySelectorAll('.dropdown-item').length <= 1) {
+                return;
+            }
+
+            // 移除元素
+            item.remove();
+
+            // 重新编号
+            const items = group.querySelectorAll('.dropdown-item');
+            items.forEach((item, index) => {
+                const label = item.querySelector('label');
+                label.textContent = `数据列 ${index + 1}：`;
+            });
+
+            // 检查是否需要禁用删除按钮
+            if (items.length <= 1) {
+                items[0].querySelector('.remove-dropdown-btn').disabled = true;
+            }
+        }
+
+        // 启用删除按钮
+        function enableRemoveButtons(groupId) {
+            const group = document.getElementById(groupId);
+            const items = group.querySelectorAll('.dropdown-item');
+
+            items.forEach(item => {
+                item.querySelector('.remove-dropdown-btn').disabled = items.length <= 1;
+            });
+        }
+
+        // 更新自定义下拉框选项
+        function updateCustomDropdowns() {
+            document.querySelectorAll('.custom-dropdown').forEach(dropdown => {
+                dropdown.innerHTML = '';
+
+                if (columns.length === 0) {
+                    const option = document.createElement('option');
+                    option.value = '';
+                    option.textContent = '-- 请先处理数据 --';
+                    dropdown.appendChild(option);
+                    return;
+                }
+
+                // 添加所有列作为选项
+                columns.forEach(column => {
+                    const option = document.createElement('option');
+                    option.value = column;
+                    option.textContent = column;
+                    dropdown.appendChild(option);
+                });
+            });
+        }
+
+        // 生成自定义图表
+        function generateCustomChart(chartId) {
+            // 获取对应的下拉框组
+            const groupId = chartId.replace('custom-chart', 'dropdown-group');
+            const dropdowns = document.querySelectorAll(`#${groupId} .custom-dropdown`);
+
+            // 收集选中的值
+            const selectedColumns = Array.from(dropdowns)
+                .map(d => d.value)
+                .filter(v => v); // 过滤空值
+
+            if (selectedColumns.length === 0 || allData.length === 0) {
+                alert('请选择至少一个数据列并确保有数据');
+                return;
+            }
+
+            // 销毁现有图表
+            if (charts[chartId]) {
+                charts[chartId].destroy();
+            }
+
+            // 获取当前选中的配色方案
+            const selectedScheme = document.getElementById('color-scheme').value;
+            const chartColors = colorSchemes[selectedScheme] || colorSchemes.modern;
+
+            // 准备图表数据
+            let chartData, chartOptions;
+
+            // 根据选择的列数决定图表类型
+            if (selectedColumns.length === 1) {
+                // 单列数据 - 饼图
+                const stats = {};
+                allData.forEach(item => {
+                    const value = item[selectedColumns[0]] || '未知';
+                    stats[value] = (stats[value] || 0) + 1;
+                });
+
+                const sortedEntries = Object.entries(stats)
+                    .sort((a, b) => b[1] - a[1]);
+
+                chartData = {
+                    labels: sortedEntries.map(entry => entry[0]),
+                    datasets: [{
+                        data: sortedEntries.map(entry => entry[1]),
+                        backgroundColor: chartColors,
+                        borderWidth: 1
+                    }]
+                };
+
+                chartOptions = {
+                    type: 'pie',
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            title: {
+                                display: true,
+                                text: `数据列: ${selectedColumns[0]} 分布`
+                            },
+                            legend: { position: 'right' },
+                            datalabels: {
+                                color: '#fff',
+                                font: {
+                                    weight: 'bold',
+                                    size: 12
+                                },
+                                formatter: function(value, context) {
+                                    const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                                    const percentage = Math.round((value / total) * 100);
+                                    return percentage + '%';
+                                },
+                                display: function(context) {
+                                    // 只显示前3个数据点的百分比
+                                    return context.dataIndex < 3;
+                                }
+                            }
+                        }
+                    },
+                    plugins: [ChartDataLabels]
+                };
+            } else if (selectedColumns.length === 2) {
+                // 两列数据 - 柱状图
+                const stats = {};
+                const secondColValues = new Set();
+
+                allData.forEach(item => {
+                    const val1 = item[selectedColumns[0]] || '未知';
+                    const val2 = item[selectedColumns[1]] || '未知';
+
+                    if (!stats[val1]) {
+                        stats[val1] = {};
+                    }
+                    stats[val1][val2] = (stats[val1][val2] || 0) + 1;
+                    secondColValues.add(val2);
+                });
+
+                const labels = Object.keys(stats).slice(0, 10);
+                const datasets = Array.from(secondColValues).slice(0, 5).map((val, index) => ({
+                    label: val,
+                    data: labels.map(key => stats[key][val] || 0),
+                    backgroundColor: chartColors[index % chartColors.length]
+                }));
+
+                chartData = {
+                    labels: labels,
+                    datasets: datasets
+                };
+
+                chartOptions = {
+                    type: 'bar',
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            title: {
+                                display: true,
+                                text: `${selectedColumns[0]} 与 ${selectedColumns[1]} 分布关系`
+                            },
+                            legend: { position: 'top' }
+                        },
+                        scales: {
+                            x: { title: { display: true, text: selectedColumns[0] } },
+                            y: { title: { display: true, text: '数量' }, beginAtZero: true }
+                        }
+                    }
+                };
+            } else {
+                // 多列数据 - 雷达图
+                const categories = [...new Set(allData.map(item => item[selectedColumns[0]] || '未知'))].slice(0, 8);
+                const datasets = [];
+
+                // 从第二列开始作为雷达图的不同维度
+                for (let i = 1; i < Math.min(selectedColumns.length, 5); i++) {
+                    const col = selectedColumns[i];
+                    const data = [];
+
+                    categories.forEach(category => {
+                        // 计算该类别在当前列的平均值或计数
+                        const values = allData
+                            .filter(item => (item[selectedColumns[0]] || '未知') === category)
+                            .map(item => {
+                                const val = item[col];
+                                // 尝试将值转换为数字
+                                return isNaN(Number(val)) ? 1 : Number(val);
+                            });
+
+                        // 计算平均值
+                        const avg = values.length > 0 
+                            ? values.reduce((sum, val) => sum + val, 0) / values.length 
+                            : 0;
+
+                        data.push(avg);
+                    });
+
+                    datasets.push({
+                        label: col,
+                        data: data,
+                        backgroundColor: `${chartColors[i % chartColors.length]}40`, // 带透明度
+                        borderColor: chartColors[i % chartColors.length],
+                        pointBackgroundColor: chartColors[i % chartColors.length]
+                    });
+                }
+
+                chartData = {
+                    labels: categories,
+                    datasets: datasets
+                };
+
+                chartOptions = {
+                    type: 'radar',
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        plugins: {
+                            title: {
+                                display: true,
+                                text: `多列数据雷达图分析`
+                            }
+                        },
+                        scales: {
+                            r: {
+                                beginAtZero: true,
+                                ticks: {
+                                    stepSize: 1
+                                }
+                            }
+                        }
+                    }
+                };
+            }
+
+            // 创建图表
+            const ctx = document.getElementById(chartId).getContext('2d');
+            charts[chartId] = new Chart(ctx, {
+                type: chartOptions.type,
+                data: chartData,
+                options: chartOptions.options,
+                plugins: chartOptions.plugins || []
+            });
+        }
+
+        // 表格展开/折叠
+        function toggleTable() {
+            const tableContainer = document.getElementById('table-container');
+            const toggleText = document.getElementById('toggle-text');
+            const toggleIcon = document.getElementById('toggle-icon');
+
+            tableExpanded = !tableExpanded;
+
+            if (tableExpanded) {
+                tableContainer.style.maxHeight = '2000px';
+                toggleText.textContent = '折叠';
+                toggleIcon.classList.add('open');
+            } else {
+                tableContainer.style.maxHeight = '0';
+                toggleText.textContent = '展开';
+                toggleIcon.classList.remove('open');
+            }
+        }
+
+        // 加载示例数据
+        function loadSampleData() {
+            const sampleData = `订单号,SKU,产品名称,退货原因,退货日期,KEEP_IT,REFUND_COVERED_BY
+ORD-78452,001,T恤,尺寸不合适,2023-06-15,false,seller
+ORD-78449,045,牛仔裤,质量问题,2023-06-15,false,seller
+ORD-78436,102,运动鞋,与描述不符,2023-06-14,true,walmart
+ORD-78421,078,夹克,Lost In Transit,2023-06-14,false,walmart
+ORD-78415,001,T恤,不再需要,2023-06-13,true,seller
+ORD-78409,045,牛仔裤,尺寸不合适,2023-06-13,false,seller
+ORD-78398,156,羊毛衫,质量问题,2023-06-12,true,seller
+ORD-78387,001,T恤,尺寸不合适,2023-06-12,false,seller
+ORD-78376,205,运动鞋,Lost After Delivery,2023-06-11,true,walmart
+ORD-78365,045,牛仔裤,其他原因,2023-06-11,false,seller
+ORD-78354,102,运动鞋,质量问题,2023-06-10,true,seller
+ORD-78343,001,T恤,不再需要,2023-06-10,false,seller
+ORD-78332,078,夹克,Incorrect Item,2023-06-09,true,walmart
+ORD-78321,156,羊毛衫,尺寸不合适,2023-06-09,false,seller
+ORD-78310,205,运动鞋,与描述不符,2023-06-08,true,seller
+ORD-78305,001,T恤,尺寸不合适,2023-06-08,false,seller
+ORD-78295,102,运动鞋,质量问题,2023-06-07,true,seller
+ORD-78285,001,T恤,尺寸不合适,2023-06-07,false,seller
+ORD-78275,045,牛仔裤,其他原因,2023-06-06,true,seller
+ORD-78265,156,羊毛衫,质量问题,2023-06-06,false,walmart
+ORD-78255,205,运动鞋,不再需要,2023-06-05,true,seller
+ORD-78245,001,T恤,尺寸不合适,2023-06-05,false,seller
+ORD-78235,078,夹克,运输损坏,2023-06-04,true,walmart
+ORD-78225,102,运动鞋,质量问题,2023-06-04,false,seller
+ORD-78215,001,T恤,尺寸不合适,2023-06-03,true,seller
+ORD-78205,045,牛仔裤,质量问题,2023-06-03,false,seller
+ORD-78195,156,羊毛衫,不再需要,2023-06-02,true,seller
+ORD-78185,205,运动鞋,尺寸不合适,2023-06-02,false,walmart
+ORD-78175,078,夹克,Incorrect Item,2023-06-01,true,walmart
+ORD-78165,102,运动鞋,质量问题,2023-06-01,false,seller`;
+
+            document.getElementById('data-input').value = sampleData;
+            removeFile();
+            processData();
+        }
+
+        // 处理文件上传
+        function handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            currentFile = file;
+            document.getElementById('selected-file-name').textContent = file.name;
+            document.getElementById('file-info').classList.remove('hidden');
+
+            const reader = new FileReader();
+
+            if (file.name.endsWith('.csv')) {
+                reader.onload = function(e) {
+                    document.getElementById('data-input').value = e.target.result;
+                };
+                reader.readAsText(file);
+            } else if (file.name.endsWith('.xlsx') || file.name.endsWith('.xls')) {
+                reader.onload = function(e) {
+                    try {
+                        const data = new Uint8Array(e.target.result);
+                        const workbook = XLSX.read(data, { type: 'array' });
+                        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                        const csv = XLSX.utils.sheet_to_csv(firstSheet);
+                        document.getElementById('data-input').value = csv;
+                    } catch (error) {
+                        console.error('Excel文件解析错误:', error);
+                        alert('文件解析失败，请确保上传的是有效的Excel文件');
+                    }
+                };
+                reader.readAsArrayBuffer(file);
+            }
+        }
+
+        // 移除已选择的文件
+        function removeFile() {
+            document.getElementById('file-upload').value = '';
+            document.getElementById('file-info').classList.add('hidden');
+            currentFile = null;
+        }
+
+        // 清空数据
+        function clearData() {
+            document.getElementById('data-input').value = '';
+            removeFile();
+            allData = [];
+            columns = [];
+            updateTable();
+            updateCharts();
+            updateStats();
+            updateCustomDropdowns();
+            document.getElementById('last-update').textContent = '最后更新: 未更新';
+
+            // 销毁所有图表
+            Object.values(charts).forEach(chart => {
+                if (chart) chart.destroy();
+            });
+            charts = {};
+        }
+
+        // 处理数据
+        function processData() {
+            const input = document.getElementById('data-input').value.trim();
+            if (!input) {
+                alert('请输入或上传数据后再处理');
+                return;
+            }
+
+            // 解析数据
+            const lines = input.split('\n');
+            allData = [];
+            columns = [];
+
+            // 检查表头
+            let hasHeader = false;
+            if (lines.length > 0) {
+                columns = lines[0].split(',').map(col => col.trim());
+                hasHeader = true;
+            }
+
+            // 处理数据行
+            const startIndex = hasHeader ? 1 : 0;
+            for (let i = startIndex; i < lines.length; i++) {
+                const line = lines[i].trim();
+                if (!line) continue;
+
+                const parts = line.split(',');
+                if (parts.length < 6) {
+                    console.warn(`无效的数据行: ${line} - 需要至少6列数据`);
+                    continue;
+                }
+
+                const row = {};
+                parts.forEach((part, index) => {
+                    const colName = columns[index] || `column_${index}`;
+                    row[colName] = part.trim();
+                });
+
+                // 确保KEEP_IT字段正确解析为布尔值
+                if (row.KEEP_IT !== undefined) {
+                    row.keepIt = row.KEEP_IT.toLowerCase() === 'true' || row.KEEP_IT === '1';
+                }
+
+                // 处理REFUND_COVERED_BY字段
+                if (row.REFUND_COVERED_BY) {
+                    const coveredBy = row.REFUND_COVERED_BY.toLowerCase();
+                    if (coveredBy.includes('seller')) {
+                        row.responsibility = 'Seller责任';
+                    } else if (coveredBy.includes('walmart')) {
+                        row.responsibility = 'Walmart责任';
+                    } else {
+                        row.responsibility = '其他';
+                    }
+                }
+
+                allData.push(row);
+            }
+
+            // 更新界面
+            updateTable();
+            updateCharts();
+            updateStats();
+            updateCustomDropdowns();
+
+            // 更新最后处理时间
+            const now = new Date();
+            document.getElementById('last-update').textContent = `最后更新: ${now.toLocaleString()}`;
+
+            alert(`数据处理完成，共解析 ${allData.length} 条记录`);
+        }
+
+        // 更新表格数据
+        function updateTable() {
+            const tableBody = document.getElementById('data-table-body');
+            tableBody.innerHTML = '';
+
+            if (allData.length === 0) {
+                tableBody.innerHTML = `
+                    <tr>
+                        <td colspan="7" class="px-6 py-10 text-center text-gray-500">
+                            <div class="flex flex-col items-center">
+                                <i class="fa fa-file-text-o text-3xl mb-2 text-gray-300"></i>
+                                <p>没有数据可供显示</p>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            allData.forEach((item, index) => {
+                const row = document.createElement('tr');
+                row.className = index % 2 === 0 ? 'bg-white' : 'bg-gray-50';
+
+                row.innerHTML = `
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${item.订单号 || item.orderId || ''}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${item.SKU || item.sku || ''}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${item.产品名称 || item.productName || ''}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${item.退货原因 || item.reason || ''}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${item.退货日期 || item.date || ''}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${item.keepIt ? 'Keep it' : 'Return&Refund'}</td>
+                    <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">${item.responsibility || '未指定'}</td>
+                `;
+
+                tableBody.appendChild(row);
+            });
+        }
+
+        // 更新统计数据
+        function updateStats() {
+            if (allData.length === 0) {
+                document.getElementById('total-returns').textContent = '0';
+                document.getElementById('sku-count').textContent = '0';
+                document.getElementById('reason-types').textContent = '0';
+                document.getElementById('seller-responsibility').textContent = '0%';
+                return;
+            }
+
+            // 总退货订单
+            document.getElementById('total-returns').textContent = allData.length;
+
+            // SKU数量
+            const skus = new Set();
+            allData.forEach(item => skus.add(item.SKU || item.sku));
+            document.getElementById('sku-count').textContent = skus.size;
+
+            // 退货原因种类
+            const reasons = new Set();
+            allData.forEach(item => reasons.add(item.退货原因 || item.reason));
+            const reasonCount = reasons.size;
+            document.getElementById('reason-types').textContent = reasonCount;
+
+            // 卖家责任占比
+            let sellerCount = 0;
+            allData.forEach(item => {
+                const coveredBy = item.REFUND_COVERED_BY || '';
+                if (coveredBy.toLowerCase().includes('seller')) {
+                    sellerCount++;
+                }
+            });
+            const sellerPercentage = allData.length > 0 ? Math.round((sellerCount / allData.length) * 100) : 0;
+            document.getElementById('seller-responsibility').textContent = `${sellerPercentage}%`;
+        }
+
+        // 更新数量显示区域
+        function updateCountDisplays() {
+            // 更新责任划分数量显示
+            const responsibilityCountsElement = document.getElementById('responsibility-counts');
+            responsibilityCountsElement.innerHTML = '';
+            
+            Object.entries(responsibilityStats).forEach(([key, value]) => {
+                const total = Object.values(responsibilityStats).reduce((a, b) => a + b, 0);
+                const percentage = Math.round((value / total) * 100);
+                
+                const div = document.createElement('div');
+                div.className = 'chart-legend-item';
+                div.innerHTML = `
+                    <div class="flex items-center">
+                        <div class="chart-legend-color" style="background-color: ${
+                            key === 'Seller责任' ? '#3b82f6' : 
+                            key === 'Walmart责任' ? '#10b981' : 
+                            '#f59e0b'
+                        }"></div>
+                        <span class="font-medium">${key}:</span>
+                    </div>
+                    <span class="font-bold">${value} (${percentage}%)</span>
+                `;
+                responsibilityCountsElement.appendChild(div);
+            });
+
+            // 更新退款类型数量显示
+            const refundTypeCountsElement = document.getElementById('refund-type-counts');
+            refundTypeCountsElement.innerHTML = '';
+            
+            Object.entries(refundTypeStats).forEach(([key, value]) => {
+                const total = Object.values(refundTypeStats).reduce((a, b) => a + b, 0);
+                const percentage = Math.round((value / total) * 100);
+                
+                const div = document.createElement('div');
+                div.className = 'chart-legend-item';
+                div.innerHTML = `
+                    <div class="flex items-center">
+                        <div class="chart-legend-color" style="background-color: ${
+                            key === 'Keep it' ? '#8b5cf6' : '#ef4444'
+                        }"></div>
+                        <span class="font-medium">${key}:</span>
+                    </div>
+                    <span class="font-bold">${value} (${percentage}%)</span>
+                `;
+                refundTypeCountsElement.appendChild(div);
+            });
+        }
+
+        // 更新图表
+        function updateCharts() {
+            // 销毁现有图表
+            ['reason-pie-chart', 'reason-sku-chart', 'product-type-chart', 'responsibility-chart', 'refund-type-chart'].forEach(id => {
+                if (charts[id]) charts[id].destroy();
+            });
+
+            if (allData.length === 0) return;
+
+            // 获取当前选中的配色方案
+            const selectedScheme = document.getElementById('color-scheme').value;
+            const chartColors = colorSchemes[selectedScheme] || colorSchemes.modern;
+
+            // 获取SKU显示阈值
+            const minThreshold = parseInt(document.getElementById('min-threshold').value) || 2;
+
+            // 1. 退货原因占比 - 显示所有数据，但只在前3个上显示百分比
+            const reasonStats = {};
+            allData.forEach(item => {
+                const reason = item.退货原因 || item.reason || '未知原因';
+                reasonStats[reason] = (reasonStats[reason] || 0) + 1;
+            });
+
+            // 排序并获取所有数据
+            const sortedReasons = Object.entries(reasonStats)
+                .sort((a, b) => b[1] - a[1]);
+
+            // 2. 各退货原因的SKU分布
+            const reasonSkuStats = {};
+            const allSkus = new Set();
+
+            allData.forEach(item => {
+                const reason = item.退货原因 || item.reason || '未知原因';
+                const sku = item.SKU || item.sku || '未知SKU';
+
+                if (!reasonSkuStats[reason]) {
+                    reasonSkuStats[reason] = {};
+                }
+
+                reasonSkuStats[reason][sku] = (reasonSkuStats[reason][sku] || 0) + 1;
+
+                if (reasonSkuStats[reason][sku] >= minThreshold) {
+                    allSkus.add(sku);
+                }
+            });
+
+            // 3. 退货产品类型占比 - 显示所有数据，但只在前3个上显示百分比
+            const productTypeStats = {};
+            allData.forEach(item => {
+                let productName = item.产品名称 || item.productName || '未知产品';
+                // 简化产品类型：取前2个中文字符
+                let productType = productName;
+                const chineseChars = productName.match(/[\u4e00-\u9fa5]{1,2}/g);
+                if (chineseChars && chineseChars.length > 0) {
+                    productType = chineseChars.join('');
+                } else {
+                    productType = productName.substring(0, 2);
+                }
+                productTypeStats[productType] = (productTypeStats[productType] || 0) + 1;
+            });
+
+            // 排序并获取所有数据
+            const sortedProductTypes = Object.entries(productTypeStats)
+                .sort((a, b) => b[1] - a[1]);
+
+            // 4. 退货责任占比 - 根据REFUND_COVERED_BY字段
+            responsibilityStats = {
+                'Seller责任': 0,
+                'Walmart责任': 0,
+                '其他': 0
+            };
+
+            allData.forEach(item => {
+                const coveredBy = item.REFUND_COVERED_BY || '';
+                if (coveredBy.toLowerCase().includes('seller')) {
+                    responsibilityStats['Seller责任']++;
+                } else if (coveredBy.toLowerCase().includes('walmart')) {
+                    responsibilityStats['Walmart责任']++;
+                } else {
+                    responsibilityStats['其他']++;
+                }
+            });
+
+            // 移除数量为0的项
+            Object.keys(responsibilityStats).forEach(key => {
+                if (responsibilityStats[key] === 0) {
+                    delete responsibilityStats[key];
+                }
+            });
+
+            // 5. 退款类型占比
+            refundTypeStats = {
+                'Keep it': 0,
+                'Return&Refund': 0
+            };
+
+            allData.forEach(item => {
+                const keepItValue = item.KEEP_IT || item.keepIt || '';
+                const isKeepIt = keepItValue === true || 
+                                 keepItValue.toLowerCase() === 'true' || 
+                                 keepItValue === '1';
+
+                if (isKeepIt) {
+                    refundTypeStats['Keep it']++;
+                } else {
+                    refundTypeStats['Return&Refund']++;
+                }
+            });
+
+            // 更新数量显示区域
+            updateCountDisplays();
+
+            // 创建图表
+            const reasons = Object.keys(reasonSkuStats).slice(0, 5);
+            const skuList = Array.from(allSkus).slice(0, 5);
+
+            // 1. 退货原因占比图 - 显示所有数据，只在前3个上显示百分比
+            const pieCtx = document.getElementById('reason-pie-chart').getContext('2d');
+            
+            charts['reason-pie-chart'] = new Chart(pieCtx, {
+                type: 'pie',
+                data: {
+                    labels: sortedReasons.map(item => item[0]),
+                    datasets: [{
+                        data: sortedReasons.map(item => item[1]),
+                        backgroundColor: chartColors.slice(0, sortedReasons.length),
+                        borderWidth: 2,
+                        borderColor: '#ffffff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { 
+                            position: 'right',
+                            labels: {
+                                font: {
+                                    size: 11
+                                }
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const label = context.label || '';
+                                    const value = context.raw || 0;
+                                    const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                                    const percentage = Math.round((value / total) * 100);
+                                    return `${label}: ${value} (${percentage}%)`;
+                                }
+                            }
+                        },
+                        datalabels: {
+                            color: '#fff',
+                            font: {
+                                weight: 'bold',
+                                size: 12
+                            },
+                            formatter: function(value, context) {
+                                const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                                const percentage = Math.round((value / total) * 100);
+                                return percentage + '%';
+                            },
+                            display: function(context) {
+                                // 只显示前3个数据点的百分比
+                                return context.dataIndex < 3;
+                            }
+                        }
+                    }
+                },
+                plugins: [ChartDataLabels]
+            });
+
+            // 2. 各退货原因的SKU分布图
+            const barCtx = document.getElementById('reason-sku-chart').getContext('2d');
+            const skuDatasets = skuList.map((sku, index) => ({
+                label: sku,
+                data: reasons.map(reason => reasonSkuStats[reason]?.[sku] || 0),
+                backgroundColor: chartColors[index % chartColors.length],
+                borderRadius: 4
+            }));
+
+            charts['reason-sku-chart'] = new Chart(barCtx, {
+                type: 'bar',
+                data: {
+                    labels: reasons,
+                    datasets: skuDatasets
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { 
+                            title: { 
+                                display: true, 
+                                text: '退货原因',
+                                font: { weight: 'bold' }
+                            } 
+                        },
+                        y: { 
+                            title: { 
+                                display: true, 
+                                text: '数量',
+                                font: { weight: 'bold' }
+                            }, 
+                            beginAtZero: true 
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                            labels: {
+                                font: {
+                                    size: 11
+                                }
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const label = context.dataset.label || '';
+                                    const value = context.raw || 0;
+                                    const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                                    const percentage = Math.round((value / total) * 100);
+                                    return `${label}: ${value} (${percentage}%)`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+
+            // 3. 退货产品类型占比图 - 显示所有数据，只在前3个上显示百分比
+            const productTypeCtx = document.getElementById('product-type-chart').getContext('2d');
+            
+            charts['product-type-chart'] = new Chart(productTypeCtx, {
+                type: 'doughnut',
+                data: {
+                    labels: sortedProductTypes.map(item => item[0]),
+                    datasets: [{
+                        data: sortedProductTypes.map(item => item[1]),
+                        backgroundColor: chartColors.slice(0, sortedProductTypes.length),
+                        borderWidth: 2,
+                        borderColor: '#ffffff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '60%',
+                    plugins: {
+                        legend: { 
+                            position: 'bottom',
+                            labels: {
+                                font: {
+                                    size: 11
+                                }
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const label = context.label || '';
+                                    const value = context.raw || 0;
+                                    const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                                    const percentage = Math.round((value / total) * 100);
+                                    return `${label}: ${value} (${percentage}%)`;
+                                }
+                            }
+                        },
+                        datalabels: {
+                            color: '#fff',
+                            font: {
+                                weight: 'bold',
+                                size: 12
+                            },
+                            formatter: function(value, context) {
+                                const total = context.dataset.data.reduce((a, b) => a + b, 0);
+                                const percentage = Math.round((value / total) * 100);
+                                return percentage + '%';
+                            },
+                            display: function(context) {
+                                // 只显示前3个数据点的百分比
+                                return context.dataIndex < 3;
+                            }
+                        }
+                    }
+                },
+                plugins: [ChartDataLabels]
+            });
+
+            // 4. 退货责任占比图 - 图表中显示百分比，侧边显示数量
+            const responsibilityCtx = document.getElementById('responsibility-chart').getContext('2d');
+            const responsibilityLabels = Object.keys(responsibilityStats);
+            const responsibilityData = Object.values(responsibilityStats);
+            
+            charts['responsibility-chart'] = new Chart(responsibilityCtx, {
+                type: 'pie',
+                data: {
+                    labels: responsibilityLabels,
+                    datasets: [{
+                        data: responsibilityData,
+                        backgroundColor: responsibilityLabels.map((label, index) => 
+                            label === 'Seller责任' ? '#3b82f6' : 
+                            label === 'Walmart责任' ? '#10b981' : 
+                            '#f59e0b'
+                        ),
+                        borderWidth: 2,
+                        borderColor: '#ffffff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { 
+                            display: false // 隐藏图例，因为我们在外部显示
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const label = context.label || '';
+                                    const value = context.raw || 0;
+                                    const total = responsibilityData.reduce((a, b) => a + b, 0);
+                                    const percentage = Math.round((value / total) * 100);
+                                    return `${label}: ${value} (${percentage}%)`;
+                                }
+                            }
+                        },
+                        datalabels: {
+                            color: '#fff',
+                            font: {
+                                weight: 'bold',
+                                size: 14
+                            },
+                            formatter: function(value, context) {
+                                const total = responsibilityData.reduce((a, b) => a + b, 0);
+                                const percentage = Math.round((value / total) * 100);
+                                return percentage + '%';
+                            }
+                        }
+                    }
+                },
+                plugins: [ChartDataLabels]
+            });
+
+            // 5. 退款类型占比图 - 图表中显示百分比，侧边显示数量
+            const refundTypeCtx = document.getElementById('refund-type-chart').getContext('2d');
+            const refundTypeLabels = Object.keys(refundTypeStats);
+            const refundTypeData = Object.values(refundTypeStats);
+            
+            charts['refund-type-chart'] = new Chart(refundTypeCtx, {
+                type: 'pie',
+                data: {
+                    labels: refundTypeLabels,
+                    datasets: [{
+                        data: refundTypeData,
+                        backgroundColor: refundTypeLabels.map(label => 
+                            label === 'Keep it' ? '#8b5cf6' : '#ef4444'
+                        ),
+                        borderWidth: 2,
+                        borderColor: '#ffffff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: {
+                        legend: { 
+                            display: false // 隐藏图例，因为我们在外部显示
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    const label = context.label || '';
+                                    const value = context.raw || 0;
+                                    const total = refundTypeData.reduce((a, b) => a + b, 0);
+                                    const percentage = Math.round((value / total) * 100);
+                                    return `${label}: ${value} (${percentage}%)`;
+                                }
+                            }
+                        },
+                        datalabels: {
+                            color: '#fff',
+                            font: {
+                                weight: 'bold',
+                                size: 14
+                            },
+                            formatter: function(value, context) {
+                                const total = refundTypeData.reduce((a, b) => a + b, 0);
+                                const percentage = Math.round((value / total) * 100);
+                                return percentage + '%';
+                            }
+                        }
+                    }
+                },
+                plugins: [ChartDataLabels]
+            });
+        }
+
+        // 导出为CSV
+        function exportToCSV() {
+            if (allData.length === 0) {
+                alert('没有数据可导出');
+                return;
+            }
+
+            let csvContent = columns.join(',') + ",退款类型,责任方\n";
+
+            allData.forEach(item => {
+                const row = columns.map(col => {
+                    const value = item[col] || '';
+                    if (typeof value === 'string' && (value.includes(',') || value.includes('"'))) {
+                        return `"${value.replace(/"/g, '""')}"`;
+                    }
+                    return value;
+                });
+
+                // 添加退款类型和责任方
+                row.push(item.keepIt ? 'Keep it' : 'Return&Refund');
+                row.push(item.responsibility || '未指定');
+
+                csvContent += row.join(',') + "\n";
+            });
+
+            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.setAttribute('href', url);
+            link.setAttribute('download', `退货数据_${new Date().toLocaleDateString()}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        // 导出为Excel
+        function exportToExcel() {
+            if (allData.length === 0) {
+                alert('没有数据可导出');
+                return;
+            }
+
+            const wsData = [
+                [...columns, "退款类型", "责任方"]
+            ];
+
+            allData.forEach(item => {
+                const row = columns.map(col => item[col] || '');
+                row.push(item.keepIt ? 'Keep it' : 'Return&Refund');
+                row.push(item.responsibility || '未指定');
+                wsData.push(row);
+            });
+
+            const ws = XLSX.utils.aoa_to_sheet(wsData);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "退货数据");
+            XLSX.writeFile(wb, `退货数据_${new Date().toLocaleDateString()}.xlsx`);
+        }
+    </script>
+</body>
+</html>
